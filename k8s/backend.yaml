@@ -1,0 +1,38 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: bookapp
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: backend } }
+  template:
+    metadata: { labels: { app: backend } }
+    spec:
+      containers:
+      - name: backend
+        image: REPLACE_REGISTRY/backend:REPLACE_TAG
+        env:
+        - name: DB_HOST
+          valueFrom: { secretKeyRef: { name: db-credentials, key: DB_HOST } }
+        - name: DB_PORT
+          valueFrom: { secretKeyRef: { name: db-credentials, key: DB_PORT } }
+        - name: DB_USER
+          valueFrom: { secretKeyRef: { name: db-credentials, key: DB_USER } }
+        - name: DB_PASS
+          valueFrom: { secretKeyRef: { name: db-credentials, key: DB_PASS } }
+        - name: DB_NAME
+          valueFrom: { secretKeyRef: { name: db-credentials, key: DB_NAME } }
+        ports: [ { containerPort: 5000 } ]
+        readinessProbe: { httpGet: { path: /api/healthz, port: 5000 }, initialDelaySeconds: 5, periodSeconds: 10 }
+        livenessProbe:  { httpGet: { path: /api/healthz, port: 5000 }, initialDelaySeconds: 10, periodSeconds: 15 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: bookapp
+spec:
+  selector: { app: backend }
+  ports: [ { port: 5000, targetPort: 5000 } ]

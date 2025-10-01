@@ -1,0 +1,43 @@
+
+pipeline {
+  agent any
+  parameters {
+    string(name: 'BACKEND_IMAGE', defaultValue: '', description: 'Backend image full name:tag')
+    string(name: 'FRONTEND_IMAGE', defaultValue: '', description: 'Frontend image full name:tag')
+    string(name: 'NAMESPACE', defaultValue: 'bookapp', description: 'K8s namespace')
+  }
+  environment {
+    KUBECONFIG_CRED = credentials('kubeconfig') // Jenkins credential id (file or secret text)
+  }
+  stages {
+    stage('Prepare') {
+      steps { sh 'kubectl version --client=true' }
+    }
+    stage('Deploy') {
+      steps {
+        sh '''
+          kubectl apply -f k8s/namespace.yaml
+          # Keep secret if already present (we set DB_HOST per-cloud outside Jenkins)
+          kubectl -n ${NAMESPACE} get secret db-credentials >/dev/null 2>&1 || kubectl -n ${NAMESPACE} apply -f k8s/secret.yaml
+
+          sed "s#REPLACE_REGISTRY/backend:REPLACE_TAG#${BACKEND_IMAGE}#g" k8s/backend.yaml > /tmp/backend.yaml
+          kubectl -n ${NAMESPACE} apply -f /tmp/backend.yaml
+
+          sed "s#REPLACE_REGISTRY/frontend:REPLACE_TAG#${FRONTEND_IMAGE}#g" k8s/frontend.yaml > /tmp/frontend.yaml
+          kubectl -n ${NAMESPACE} apply -f /tmp/frontend.yaml
+
+          # Default to LoadBalancer service (simpler than Ingress for first deploy)
+          kubectl -n ${NAMESPACE} patch service frontend -p '{"spec":{"type":"LoadBalancer"}}' || true
+        '''
+      }
+    }
+    stage('Rollout Status') {
+      steps {
+        sh '''
+          kubectl -n ${NAMESPACE} rollout status deploy/backend --timeout=180s
+          kubectl -n ${NAMESPACE} rollout status deploy/frontend --timeout=180s
+        '''
+      }
+    }
+  }
+}
